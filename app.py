@@ -17,8 +17,6 @@ load_dotenv()
 
 st.set_page_config(page_title="IntelliDocs AI", page_icon="📄", layout="wide", initial_sidebar_state="collapsed")
 
-GITHUB_URL = "https://github.com/ShrutiSinha2003/intellidocs-ai"
-
 # ---------------------------------------------------------------------------
 # Split reader theme: the PDF on the left, the conversation on the right
 # ---------------------------------------------------------------------------
@@ -126,8 +124,7 @@ button,input,textarea{font-family:var(--ui)!important}
 .status{position:fixed;left:0;right:0;bottom:0;height:var(--status);display:flex;align-items:center;justify-content:space-between;padding:0 190px 0 16px;border-top:1px solid var(--line);background:var(--bg);font:400 12px var(--ui);color:var(--faint);z-index:50}
 .status .ok{display:flex;align-items:center;gap:7px}
 .status .ok i{width:6px;height:6px;border-radius:50%;background:#2E7D4F}
-.status a{color:var(--muted)!important;text-decoration:none}
-.status a:hover{color:var(--ink)!important;text-decoration:underline}
+.status .by{color:var(--faint)}
 
 @media(max-width:900px){
   [data-testid="stMain"]{overflow:auto}
@@ -408,7 +405,7 @@ LOGO = (
 # Two-way linking between citations and highlighted passages, and scroll-to-source after a new answer.
 LINKER = """
 <script>
-const P = window.parent, D = P.document;
+const P = window, D = document;
 if (!P.__idocsLinked) {
   P.__idocsLinked = true;
   const pane = () => D.querySelector('.st-key-docpane');
@@ -600,8 +597,7 @@ status_left = (
     else "<span>Works with any PDF that has selectable text</span>"
 )
 st.markdown(
-    f'<div class="status"><span>Made by Shruti Sinha · '
-    f'<a href="{GITHUB_URL}" target="_blank" rel="noopener">GitHub</a></span>{status_left}</div>',
+    f'<div class="status"><span class="by">Made by Shruti Sinha</span>{status_left}</div>',
     unsafe_allow_html=True,
 )
 st.html(LINKER.replace("JUMP", "true" if ss.jump else "false"), unsafe_allow_javascript=True)
