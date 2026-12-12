@@ -1,9 +1,8 @@
 import html
 import os
 import re
-import uuid
+import unicodedata
 
-import chromadb
 import requests
 import streamlit as st
 from dotenv import load_dotenv
@@ -12,6 +11,7 @@ import io
 
 import pypdfium2 as pdfium
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import linear_kernel
 
 load_dotenv()
 
@@ -70,7 +70,7 @@ button,input,textarea{font-family:var(--ui)!important}
 .pg{position:relative;background:#fff;border:1px solid var(--line);box-shadow:0 1px 2px rgba(22,22,20,.05),0 18px 40px -28px rgba(22,22,20,.28);line-height:0}
 .pg img{display:block;width:100%;height:auto}
 .hl{position:absolute;background:rgba(255,214,77,.42);mix-blend-mode:multiply;border-radius:2px;cursor:pointer;transition:background-color .2s}
-.hl .tag{position:absolute;right:-9px;top:50%;transform:translateY(-50%);display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--red);color:#fff;font:700 10px/1 var(--ui);mix-blend-mode:normal}
+.hl .tag{position:absolute;left:-24px;top:50%;transform:translateY(-50%);display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--red);color:#fff;font:700 10px/1 var(--ui);mix-blend-mode:normal}
 .hl.active,.hl:hover{background:rgba(255,196,0,.6)}
 .gap{max-width:720px;margin:0 auto 22px;padding:14px;border:1px dashed var(--line-2);border-radius:8px;text-align:center;font:400 13px var(--ui);color:var(--faint)}
 .st-key-morepages{align-items:center!important;margin-bottom:40px!important}
@@ -123,7 +123,7 @@ button,input,textarea{font-family:var(--ui)!important}
 [data-testid="stSpinner"]{font-size:13.5px;color:var(--muted)}
 
 /* Status bar */
-.status{position:fixed;left:0;right:0;bottom:0;height:var(--status);display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-top:1px solid var(--line);background:var(--bg);font:400 12px var(--ui);color:var(--faint);z-index:50}
+.status{position:fixed;left:0;right:0;bottom:0;height:var(--status);display:flex;align-items:center;justify-content:space-between;padding:0 190px 0 16px;border-top:1px solid var(--line);background:var(--bg);font:400 12px var(--ui);color:var(--faint);z-index:50}
 .status .ok{display:flex;align-items:center;gap:7px}
 .status .ok i{width:6px;height:6px;border-radius:50%;background:#2E7D4F}
 .status a{color:var(--muted)!important;text-decoration:none}
@@ -136,7 +136,7 @@ button,input,textarea{font-family:var(--ui)!important}
   .st-key-thread{flex:none!important;overflow:visible!important}
   .welcome{margin-top:24px}.welcome h1{font-size:30px}
   .howto{grid-template-columns:1fr;gap:12px}
-  .crumb span.meta,.status .ok span{display:none}
+  .crumb span.meta,.status .ok span{display:none}.status{padding-right:120px}
 }
 /* Streamlit wraps each keyed container in a layout wrapper: let our sizes win */
 .st-key-topbar,.st-key-docpane,.st-key-chatpane,.st-key-asks{flex:none!important}
@@ -151,13 +151,12 @@ button,input,textarea{font-family:var(--ui)!important}
 # ---------------------------------------------------------------------------
 # Retrieval
 # ---------------------------------------------------------------------------
-chroma_client = chromadb.Client()
-
-
 def normalise(raw):
     """Collapse whitespace. Returns the text and, for each of its characters, the index in the raw page text."""
     out, idx, space = [], [], False
     for i, ch in enumerate(raw):
+        if ch in "\x02\ufffe\uffff" or (unicodedata.category(ch) in ("Cc", "Cf", "Co") and not ch.isspace()):
+            continue
         if ch.isspace():
             space = bool(out)
             continue
@@ -216,38 +215,20 @@ def index_document(uploaded_file):
     st.session_state.page_images = {}
     st.session_state.show_upto = 10
 
-    old = st.session_state.get("collection_name")
-    if old:
-        try:
-            chroma_client.delete_collection(old)
-        except Exception:
-            pass
-
     chunks = chunk_pages(pages)
     vectorizer = TfidfVectorizer(stop_words="english")
-    vectors = vectorizer.fit_transform([c[1] for c in chunks]).toarray()
-
-    name = f"doc_{uuid.uuid4().hex}"
-    collection = chroma_client.create_collection(name, metadata={"hnsw:space": "cosine"})
-    collection.add(
-        ids=[str(i) for i in range(len(chunks))],
-        embeddings=[v.tolist() for v in vectors],
-        documents=[c[1] for c in chunks],
-        metadatas=[{"page": c[0]} for c in chunks],
-    )
-    st.session_state.collection_name = name
+    st.session_state.matrix = vectorizer.fit_transform([c[1] for c in chunks])  # rows are L2-normalised
+    st.session_state.chunks = chunks
     st.session_state.vectorizer = vectorizer
     return pages
 
 
 def retrieve(question, k=3):
-    collection = chroma_client.get_collection(st.session_state.collection_name)
-    q_vec = st.session_state.vectorizer.transform([question]).toarray()[0]
-    res = collection.query(query_embeddings=[q_vec.tolist()], n_results=min(k, collection.count()))
-    sources = [
-        {"page": meta["page"], "text": doc}
-        for doc, meta in zip(res["documents"][0], res["metadatas"][0])
-    ]
+    """Top-k chunks by cosine similarity (TF-IDF rows are unit length, so a dot product is enough)."""
+    ss = st.session_state
+    scores = linear_kernel(ss.vectorizer.transform([question]), ss.matrix).ravel()
+    best = scores.argsort()[::-1][:k]
+    sources = [{"page": ss.chunks[i][0], "text": ss.chunks[i][1]} for i in best]
     return sorted(sources, key=lambda s: s["page"])
 
 
@@ -356,7 +337,7 @@ def source_cards(sources, latest):
     return f'<div class="cards">{"".join(cards)}</div>'
 
 
-RENDER_SCALE = 1.6  # 612pt page -> ~980px image, sharp at the 680px display width
+RENDER_SCALE = 1.5  # 612pt page -> ~920px image, sharp at the 720px display width
 
 
 def page_image(page_no):
@@ -366,8 +347,8 @@ def page_image(page_no):
         page = pdfium.PdfDocument(st.session_state.pdf_bytes)[page_no - 1]
         img = page.render(scale=RENDER_SCALE).to_pil().convert("RGB")
         buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=78, optimize=True)
-        cache[page_no] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        img.save(buf, format="WEBP", quality=70, method=4)
+        cache[page_no] = "data:image/webp;base64," + base64.b64encode(buf.getvalue()).decode()
     return cache[page_no]
 
 
@@ -401,7 +382,7 @@ def page_html(page_no, sources, file_name):
     for n, rects in highlight_boxes(page_no, sources):
         for j, (x, y, w, h) in enumerate(rects):
             ident = f' id="src-{n}"' if j == 0 else ""
-            tag = f'<span class="tag">{n}</span>' if j == len(rects) - 1 else ""
+            tag = f'<span class="tag">{n}</span>' if j == 0 else ""
             marks.append(
                 f'<span class="hl"{ident} data-s="{n}" style="left:{x - .4:.2f}%;top:{y - .3:.2f}%;'
                 f'width:{w + .8:.2f}%;height:{h + .6:.2f}%">{tag}</span>'
@@ -619,8 +600,8 @@ status_left = (
     else "<span>Works with any PDF that has selectable text</span>"
 )
 st.markdown(
-    f'<div class="status">{status_left}<span>Made by Shruti Sinha · '
-    f'<a href="{GITHUB_URL}" target="_blank" rel="noopener">GitHub</a></span></div>',
+    f'<div class="status"><span>Made by Shruti Sinha · '
+    f'<a href="{GITHUB_URL}" target="_blank" rel="noopener">GitHub</a></span>{status_left}</div>',
     unsafe_allow_html=True,
 )
 st.html(LINKER.replace("JUMP", "true" if ss.jump else "false"), unsafe_allow_javascript=True)

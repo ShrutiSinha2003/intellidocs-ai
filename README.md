@@ -16,7 +16,7 @@ Reading long PDFs (notes, papers, reports) to find one answer is slow, and plain
 ## How it works
 
 ```
-PDF ──► Extract text ──► Split into chunks ──► TF-IDF vectors ──► ChromaDB
+PDF ──► Extract text ──► Split into chunks ──► TF-IDF vectors (in memory)
                                                                      │
 Question ──► Vectorise ──► Retrieve top matching chunks ◄────────────┘
                                    │
@@ -29,7 +29,7 @@ Question ──► Vectorise ──► Retrieve top matching chunks ◄───
 
 1. **Extract:** pulls text out of the uploaded PDF.
 2. **Chunk:** splits it into small overlapping passages so retrieval stays precise.
-3. **Vectorise and store:** turns each chunk into a TF-IDF vector and stores it in ChromaDB.
+3. **Vectorise and store:** turns each chunk into a TF-IDF vector, kept in memory for this session.
 4. **Retrieve:** finds the chunks most similar to the user's question.
 5. **Generate:** sends the question and only those chunks to a Groq-hosted LLM, prompted to answer from the given context.
 
@@ -46,7 +46,7 @@ Question ──► Vectorise ──► Retrieve top matching chunks ◄───
 | Layer | Tools |
 |---|---|
 | Interface | Streamlit |
-| Retrieval | Scikit-learn (TF-IDF), ChromaDB |
+| Retrieval | Scikit-learn (TF-IDF, cosine similarity) |
 | Generation | Groq API |
 | Language | Python |
 

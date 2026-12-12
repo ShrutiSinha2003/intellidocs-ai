@@ -1,6 +1,5 @@
 streamlit
 pypdfium2
 scikit-learn
-chromadb
 requests
 python-dotenv
