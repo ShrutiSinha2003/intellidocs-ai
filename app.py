@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 import uuid
 
 st.set_page_config(
-    page_title="AI Study Assistant",
+    page_title="IntelliDocs AI",
     page_icon="📚",
     layout="wide"
 )
@@ -59,14 +59,13 @@ h1 {
 """, unsafe_allow_html=True)
 
 load_dotenv()
-API_KEY = os.getenv("GOOGLE_API_KEY")
 
-# ChromaDB — persist so reruns don't re-add chunks
+# In-memory ChromaDB client
 chroma_client = chromadb.Client()
 
 vectorizer = TfidfVectorizer()
 
-st.markdown("<h1>📚 AI Study Assistant (RAG)</h1>", unsafe_allow_html=True)
+st.markdown("<h1>📚 IntelliDocs AI</h1>", unsafe_allow_html=True)
 
 def extract_text(pdf):
     reader = PdfReader(pdf)
@@ -81,6 +80,8 @@ def chunk_text(text, chunk_size=500):
     return [text[i:i + chunk_size] for i in range(0, len(text), chunk_size)]
 
 def generate_answer(prompt):
+    if not os.getenv("GROQ_API_KEY"):
+        return "The GROQ_API_KEY is not set. Add it to your .env file or Streamlit secrets."
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
         "Content-Type": "application/json",
@@ -91,7 +92,7 @@ def generate_answer(prompt):
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": 1024
     }
-    response = requests.post(url, headers=headers, json=payload)
+    response = requests.post(url, headers=headers, json=payload, timeout=60)
     try:
         return response.json()["choices"][0]["message"]["content"]
     except Exception as e:
@@ -107,9 +108,18 @@ if "chunks" not in st.session_state:
 
 uploaded_file = st.file_uploader("Upload PDF", type="pdf")
 
+# A new PDF replaces the previous one: start a fresh collection for it
+if uploaded_file and st.session_state.get("file_id") != uploaded_file.file_id:
+    st.session_state.file_id = uploaded_file.file_id
+    st.session_state.collection = chroma_client.get_or_create_collection(f"doc_{uuid.uuid4().hex}")
+    st.session_state.vectorizer_fitted = False
+
 if uploaded_file and not st.session_state.vectorizer_fitted:
     with st.spinner("Processing PDF..."):
         text = extract_text(uploaded_file)
+        if not text.strip():
+            st.error("No text found in this PDF. Scanned (image-only) PDFs aren't supported yet.")
+            st.stop()
         chunks = chunk_text(text)
         st.session_state.chunks = chunks
 
@@ -135,7 +145,7 @@ if st.session_state.vectorizer_fitted:
             n_results=3
         )
         context = "\n".join(results["documents"][0])
-        prompt = f"""You are an AI Study Assistant.
+        prompt = f"""You are IntelliDocs, a document assistant.
 Answer the question only using the context below.
 
 Context:
