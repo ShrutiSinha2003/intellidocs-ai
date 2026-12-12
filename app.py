@@ -79,24 +79,61 @@ def extract_text(pdf):
 def chunk_text(text, chunk_size=500):
     return [text[i:i + chunk_size] for i in range(0, len(text), chunk_size)]
 
+GROQ_BASE = "https://api.groq.com/openai/v1"
+# Preferred models, best first. The app uses the first one your account can access,
+# so a retired model never breaks it. Set GROQ_MODEL to force a specific one.
+PREFERRED_MODELS = [
+    "llama-3.3-70b-versatile",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "llama-3.1-8b-instant",
+]
+
+
+def groq_headers():
+    return {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {os.getenv('GROQ_API_KEY')}",
+    }
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def pick_model():
+    forced = os.getenv("GROQ_MODEL")
+    if forced:
+        return forced
+    try:
+        r = requests.get(f"{GROQ_BASE}/models", headers=groq_headers(), timeout=20)
+        available = {m["id"] for m in r.json().get("data", [])}
+    except Exception:
+        return PREFERRED_MODELS[0]
+    for model in PREFERRED_MODELS:
+        if model in available:
+            return model
+    # Fall back to any chat model that is not speech or safety-only
+    for model in sorted(available):
+        if not any(x in model for x in ("whisper", "tts", "guard", "prompt")):
+            return model
+    return PREFERRED_MODELS[0]
+
+
 def generate_answer(prompt):
     if not os.getenv("GROQ_API_KEY"):
         return "The GROQ_API_KEY is not set. Add it to your .env file or Streamlit secrets."
-    url = "https://api.groq.com/openai/v1/chat/completions"
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {os.getenv('GROQ_API_KEY')}"
-    }
     payload = {
-        "model": "llama-3.1-8b-instant",
+        "model": pick_model(),
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 1024
+        "max_tokens": 1024,
     }
-    response = requests.post(url, headers=headers, json=payload, timeout=60)
     try:
-        return response.json()["choices"][0]["message"]["content"]
-    except Exception as e:
-        return f"Error: {e} | Raw: {response.text}"
+        response = requests.post(f"{GROQ_BASE}/chat/completions", headers=groq_headers(), json=payload, timeout=60)
+        data = response.json()
+    except Exception:
+        return "Couldn't reach the AI service. Please try again in a moment."
+    if "choices" in data:
+        return data["choices"][0]["message"]["content"]
+    message = data.get("error", {}).get("message", "Unknown error")
+    return f"The AI service returned an error: {message}"
 
 # Use session state to avoid reprocessing on every Streamlit rerun
 if "collection" not in st.session_state:
