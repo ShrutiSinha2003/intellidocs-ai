@@ -1,5 +1,5 @@
 streamlit
-pypdf
+pypdfium2
 scikit-learn
 chromadb
 requests
