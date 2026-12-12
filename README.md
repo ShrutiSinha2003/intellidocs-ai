@@ -4,7 +4,6 @@ Upload a PDF, ask a question, and get an answer grounded in the document, not ma
 
 IntelliDocs is a Retrieval-Augmented Generation (RAG) app. It finds the passages in your PDF that are relevant to your question and gives only those to the LLM, so answers stay tied to what the document actually says.
 
-**Live app:** [LIVE_URL]
 
 ---
 
